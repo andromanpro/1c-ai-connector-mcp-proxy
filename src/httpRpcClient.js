@@ -30,14 +30,6 @@ function createJsonRpcBody(method, params) {
   });
 }
 
-async function readResponseText(response) {
-  try {
-    return await response.text();
-  } catch {
-    return "";
-  }
-}
-
 function trimText(text) {
   return text ? text.trim() : "";
 }
@@ -52,6 +44,7 @@ export async function postJsonRpc(config, method, params = {}) {
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
 
   let response;
+  let text;
   try {
     response = await fetch(config.url, {
       method: "POST",
@@ -59,9 +52,10 @@ export async function postJsonRpc(config, method, params = {}) {
       body: createJsonRpcBody(method, params),
       signal: controller.signal,
     });
+    text = await response.text();
   } catch (error) {
     const message =
-      error?.name === "AbortError"
+      controller.signal.aborted
         ? `Request timed out after ${config.timeoutMs} ms`
         : error instanceof Error
           ? error.message
@@ -70,8 +64,6 @@ export async function postJsonRpc(config, method, params = {}) {
   } finally {
     clearTimeout(timeout);
   }
-
-  const text = await readResponseText(response);
 
   if (!response.ok) {
     throw new RpcHttpError(httpErrorMessage(response.status, text), {
