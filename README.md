@@ -1,36 +1,30 @@
-# iikona-mcp-proxy
+# ИИкона · MCP-прокси для stdio
 
-stdio MCP-посредник для runtime-MCP сервиса в ядре ИИконы.
+Прокси запускается на компьютере клиента, принимает команды через стандартные потоки ввода и вывода и передаёт их HTTP-сервису 1С.
 
-Переводит MCP-протокол через stdio (как ожидают Claude Desktop, Cursor и другие MCP-клиенты) в HTTP-вызовы к `/iikona-mcp/rpc` опубликованного в 1С HTTPService.
+**Если клиент поддерживает Streamable HTTP и Basic Auth**, начните с [прямого подключения](https://github.com/andromanpro/1c-ai-connector-guide/tree/main/mcp-сервер). В ИИконе 1.9.8 исправлено согласование версии. Для первой пробы server/discover отдельный мост больше не нужен.
 
 ## Установка
 
-Требуется Node.js 18+.
+Используйте Node.js 24 с npm. На этой ветке запускаются проверки проекта. Из каталога клона выполните установку с зафиксированными версиями зависимостей.
 
-```bash
+~~~bash
 git clone https://github.com/andromanpro/1c-ai-connector-mcp-proxy.git
 cd 1c-ai-connector-mcp-proxy
-npm install
+npm ci
 npm test
-```
+~~~
 
-Или через `npx` без установки (после публикации в npm):
-
-```bash
-npx iikona-mcp-proxy
-```
+В настройках клиента укажите абсолютный путь к src/index.js. Файл запускает Node.js, отдельная публикация пакета в npm не требуется.
 
 ## Конфигурация
 
-Через переменные окружения:
+Задайте переменные окружения там, где запускается клиент.
 
-| Переменная | Назначение | Пример |
-|---|---|---|
-| `IIKONA_MCP_URL` | URL JSON-RPC endpoint в 1С | `http://localhost/iikona-dev/hs/iikona-mcp/rpc` |
-| `IIKONA_MCP_USER` | логин API ИИконы (HTTP Basic) | `mcp-client` |
-| `IIKONA_MCP_PASS` | пароль API ИИконы (HTTP Basic) | `<...>` |
-| `IIKONA_MCP_TIMEOUT_MS` | таймаут HTTP-запроса, мс (опционально) | `30000` |
+- **IIKONA_MCP_URL** — полный адрес сервиса. Пример для локального стенда приведён ниже.
+- **IIKONA_MCP_USER** — имя пользователя API ИИконы.
+- **IIKONA_MCP_PASS** — пароль API ИИконы.
+- **IIKONA_MCP_TIMEOUT_MS** — необязательный таймаут HTTP-запроса в миллисекундах. По умолчанию 30000. Укажите целое число больше нуля.
 
 ## Авторизация и проверка подключения
 
@@ -43,7 +37,7 @@ npx iikona-mcp-proxy
 `КИИ_СерверMCPДиагностика` и базовые права ИИконы. Настройка реквизитов API
 не заменяет настройку пользователя ИБ и его прав.
 
-В ИИконе 1.6.2 внутренний тест проверяет работу MCP в текущей базе.
+Внутренний тест проверяет работу MCP в текущей базе.
 Внешняя HTTP-проверка обращается к указанному адресу публикации и проверяет
 маршрут подключения. Для прокси используйте адрес
 `http(s)://<сервер>/<публикация>/hs/iikona-mcp/rpc`.
@@ -73,33 +67,21 @@ HTTP-сервиса. Для подключения через внешнюю с�
 }
 ```
 
-После рестарта Claude Desktop в чате будут доступны 6 tools (ИИкона 1.6.2): `ping`, `get_configuration_info`, `get_metadata_tree`, `get_object_structure`, `execute_query`, `generate_diagram` (рендер готового кода диаграммы через Kroki в SVG или PNG). Список инструментов посредник пересылает из `tools/list` сервиса 1С: что опубликовано в вашей версии ИИконы, то клиент и увидит.
+Замените примеры адреса, пути и реквизитов. Реальный файл с паролем храните вне репозитория и ограничьте доступ к нему. Перезапустите клиент и запросите список инструментов.
 
-## Отладка
+Прокси пересылает список из 1С. В выпуске 1.9.8 проверены ping, get_configuration_info, get_metadata_tree, get_object_structure, execute_query и generate_diagram. Фактический набор зависит от установленного расширения.
 
-stdio MCP transport ожидает полноценный MCP handshake от клиента, поэтому простой `echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | node src/index.js` не является надежной ручной проверкой.
+## Проверка подключения
 
-Для прямого smoke-теста HTTPService без Claude Desktop/Cursor используйте внутренний CLI:
+Задайте переменные окружения из таблицы в текущем сеансе терминала. Из каталога проекта выполните команды по очереди.
 
-```bash
+~~~bash
 node tools/test-call.js tools/list
 node tools/test-call.js ping
 node tools/test-call.js tools/call get_configuration_info
-```
+~~~
 
-CLI использует те же переменные окружения `IIKONA_MCP_URL`, `IIKONA_MCP_USER`, `IIKONA_MCP_PASS` и `IIKONA_MCP_TIMEOUT_MS`.
-
-## Архитектура
-
-```
-Claude Desktop / Cursor / другие MCP-клиенты
-    ↕ stdio (MCP standard)
-[iikona-mcp-proxy] ← тонкий stdio↔HTTP proxy
-    ↕ HTTP + Basic auth
-1С HTTPService /iikona-mcp/rpc (КИИ_СерверMCP)
-    ↕ in-process
-container-pattern dispatcher → 6 MCP-tools
-```
+Первая команда запрашивает список, вторая вызывает инструмент ping, третья получает сведения о конфигурации. Это прямые HTTP-вызовы. Для проверки всей цепочки дополнительно вызовите ping из подключённого клиента. Если HTTP работает, а инструменты в клиенте не появились, проверьте путь к Node.js, путь к src/index.js и переменные окружения именно процесса клиента.
 
 ## О проекте
 
@@ -117,7 +99,7 @@ MIT — см. [LICENSE](./LICENSE).
 
 ## Связанные проекты
 
-- [`1c-ai-connector`](https://github.com/andromanpro/1c-ai-connector) — ИИкона: расширение 1С с runtime-MCP сервисом
+- [`1c-ai-connector`](https://github.com/andromanpro/1c-ai-connector) — ИИкона: расширение 1С с сервером MCP
 - [`1c-ai-connector-tests`](https://github.com/andromanpro/1c-ai-connector-tests) — YAxUnit-тесты
 - [`1c-ai-connector-guide`](https://github.com/andromanpro/1c-ai-connector-guide) — руководство пользователя (раздел про MCP-сервер)
 
